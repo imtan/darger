@@ -61,6 +61,8 @@ rule: only add what is missing; never rebind or remove existing darger keys.)
 
 ## Log
 
+- 2026-11-25 scripting: Lisp hooks from the init file (find-file-hook, after-save-hook, run-hooks; a function is added once; cleared on reload), buffer-file-name / buffer-name / buffer-string / file-string, org-journal-file N, and agent-ask (a one-shot question through agent-command answered to a Lisp function), so the journal's morning question can be written in ~/.darger.el; headless test; core grows by a reloadHooks list and one call in loadInit.
+
 - 2026-11-19 ACP v1 client: project stdio sessions, streamed messages/thoughts/tools/plans, single-key permissions with diff previews, buffer-first reads and deferred reviewed writes, confirmed asynchronous terminals, cancellation and capability-gated session reload; shared chat backend for comments/plans/compile, offline protocol and workflow tests, no core changes.
 
 - 2026-11-19 agent checkpoints: per-turn stash-create refs and untracked/non-Git copies, persistent read-only turn list and shared branch-diff view, human-reviewed file rewind with redo checkpoints, conflict guards and fifty checkpoints per session; isolated Git/storage and review workflow tests, no core changes.

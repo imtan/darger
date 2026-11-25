@@ -291,6 +291,7 @@ var
                                            # the lines after it (drawn with "..."); empty = none
   revealHook*: proc(buf: Buffer, line: int)  # show a hidden line: open the folds over it
   visitHooks*: seq[proc()]           # after visit() loads a file into a new buffer
+  reloadHooks*: seq[proc()]          # before the init file is evaluated again (Lisp hooks are cleared like keys)
   defaults*: seq[string]             # Lisp evaluated after the default bindings, before ~/.darger.el
 
 proc defineMode*(m: Mode) = modes[m.name] = m
@@ -1511,6 +1512,7 @@ proc loadInit*(report = false) =
   ## setq dropped from the file goes back to its default. Feeds, LSP servers and
   ## defuns already added stay until restart.
   keymap.clear()
+  for hook in reloadHooks: hook()
   hydras.clear()
   hydraHints.clear()
   hydraExits.clear()

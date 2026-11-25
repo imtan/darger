@@ -1414,6 +1414,32 @@ precedence over global bindings and disappear when the buffer is killed.
 buffer; `(buffer-read-only nil)` enables editing again. Movement, search and
 extension commands remain available.
 
+Hooks and the agent from the init file: `(add-hook 'find-file-hook FUNCTION)` runs
+FUNCTION (a lambda or the symbol of a `defun`) after a file opens into a new buffer, and
+`after-save-hook` runs after the current buffer is saved; `remove-hook` takes a function
+off, `(run-hooks 'my-hook)` runs any hook, including ones only the init file knows, and a
+function already on a hook is not added twice. A reload of the init file clears the hooks
+first, as it does the keys, so saving the file never doubles them. A hook that fails
+reports in the echo line and the others still run. Inside one, `(buffer-file-name)` is
+the file's path (nil for a buffer without one), `(buffer-name)` its name and
+`(buffer-string)` its text; `(file-string "path")` reads a file (`~` expands, `/ssh:`
+paths work) or gives nil when there is none, and `(org-journal-file N)` is the journal
+file N days from today (0 today, -1 yesterday, counting `org-extend-today-until`),
+whether or not it exists. `(agent-ask "prompt" FUNCTION)` sends the prompt through
+`agent-command` at the project root without blocking the editor and calls FUNCTION with
+the answer when it arrives, in whatever buffer is current then, so check
+`buffer-file-name` before inserting; one agent runs at a time, and asking while one runs
+is an error. For example, a question from yesterday's journal when today's opens:
+
+```elisp
+(add-hook 'find-file-hook
+  (lambda ()
+    (let ((yesterday (file-string (org-journal-file -1))))
+      (if (and yesterday (string= (buffer-file-name) (org-journal-file 0)))
+          (agent-ask (concat "Yesterday's journal follows. Ask me one question about it, in one line.\n\n" yesterday)
+                     (lambda (answer) (message answer)))))))
+```
+
 Besides `global-set-key`, `setq`, `message`,
 `insert` and `command`, it can use `(load-theme "catppuccin")`, `(set-font "path")`,
 `(set-fallback-fonts "path;path")`, `(find-file "path")`

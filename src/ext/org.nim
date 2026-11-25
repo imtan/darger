@@ -181,12 +181,13 @@ proc insideRoam(dir: string): bool =
   let here = absolutePath(dir).normalizedPath
   here == roam or here.startsWith(roam & $DirSep)
 
-proc journalDay(): JournalDay =
-  ## Today's journal file under org-journal-dir. Before org-extend-today-until o'clock
-  ## the entry still belongs to yesterday's file; a /ssh:HOST:path directory works too.
+proc journalDay(offset = 0): JournalDay =
+  ## Today's journal file under org-journal-dir, or the day offset days away. Before
+  ## org-extend-today-until o'clock the entry still belongs to yesterday's file; a
+  ## /ssh:HOST:path directory works too.
   result.ja = japaneseLocale()
   result.t = now()
-  result.day = result.t - hours(parseInt(setting("org-extend-today-until")))
+  result.day = result.t - hours(parseInt(setting("org-extend-today-until"))) + days(offset)
   result.dir = expandTilde(setting("org-journal-dir"))
   result.remote = isRemote(result.dir)
   let name = strftime(setting("org-journal-file-format"), result.day, result.ja)
@@ -825,6 +826,13 @@ interp.defPrimitive("org-journal-new-entry", proc(args: seq[Value]): Value =
   args.arity(0, 0)
   journalNewEntry()
   nilValue())
+interp.defPrimitive("org-journal-file", proc(args: seq[Value]): Value =
+  ## (org-journal-file N): the journal file N days from today (0 today, -1 yesterday),
+  ## counting org-extend-today-until; it need not exist.
+  args.arity(0, 1)
+  let offset = if args.len == 1: args[0].asNumber else: 0.0
+  if offset != float(int(offset)): raise newException(LispError, "Expected a whole number of days")
+  stringValue(journalDay(int(offset)).path))
 interp.defPrimitive("org-journal-quick-add", proc(args: seq[Value]): Value =
   ## (org-journal-quick-add) asks for the line; (org-journal-quick-add "text") adds it.
   args.arity(0, 1)

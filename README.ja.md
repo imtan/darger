@@ -1278,6 +1278,30 @@ import を外せば拡張を取り除けます。
 組込みの編集コマンドを拒否し、`(buffer-read-only nil)` で編集を再開できます。
 移動・検索・拡張コマンドはそのまま使えます。
 
+初期化ファイルからのフックとエージェント: `(add-hook 'find-file-hook 関数)` は、ファイルが新しい
+バッファに開かれた後に関数 (ラムダか `defun` のシンボル) を実行し、`after-save-hook` は現在の
+バッファの保存後に実行します。`remove-hook` で外し、`(run-hooks 'my-hook)` で初期化ファイルだけが
+知るフックも含めて任意のフックを実行できます。同じ関数は二重には登録されません。初期化ファイルの
+再読込はキーと同様にまずフックを空にするので、保存しても重複しません。失敗したフックはエコー行に
+報告され、残りのフックは実行されます。フックの中では `(buffer-file-name)` がファイルのパス
+(ファイルのないバッファでは nil)、`(buffer-name)` が名前、`(buffer-string)` が本文です。
+`(file-string "path")` はファイルを読みます (`~` は展開、`/ssh:` も可。無ければ nil)。
+`(org-journal-file N)` は今日から N 日のジャーナルファイルのパスです (0 が今日、-1 が昨日。
+`org-extend-today-until` を考慮。存在しなくても返します)。`(agent-ask "prompt" 関数)` は
+プロンプトを `agent-command` にプロジェクトルートで送り、エディタを止めずに、返事が届いたときに
+関数を返事の文字列で呼びます。そのとき現在のバッファは別のものかもしれないので、挿入する前に
+`buffer-file-name` を確かめてください。エージェントは同時に一つだけで、実行中に聞くとエラーに
+なります。たとえば、今日の日報を開いたときに昨日の日報から一つ質問させるには:
+
+```elisp
+(add-hook 'find-file-hook
+  (lambda ()
+    (let ((yesterday (file-string (org-journal-file -1))))
+      (if (and yesterday (string= (buffer-file-name) (org-journal-file 0)))
+          (agent-ask (concat "これは昨日の日報です。読んで、今日の私に聞きたいことを一つだけ、一行で。\n\n" yesterday)
+                     (lambda (answer) (message answer)))))))
+```
+
 `global-set-key`、`setq`、`message`、`insert`、`command` のほかに、
 `(load-theme "catppuccin")`、`(set-font "path")`、`(set-fallback-fonts "path;path")`、
 `(find-file "path")` (`~` は展開)、`save-buffer`、`kill-emacs`、`skk-mode`、
