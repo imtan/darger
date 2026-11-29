@@ -868,6 +868,15 @@ C-x 3 (`split-window-right`) は選択中のウィンドウを 2 つに分け、
 kill すると、そこには最近使ったバッファが入ります。プロンプトのポップアップとエコー行は
 ウィンドウではなくフレームのものです。
 
+長い行は既定で切り詰め、横スクロールします。`truncate-lines` の既定値は `t`
+です (Emacs は `nil`)。`nil` にするとウィンドウの本文幅で折り返します。
+`word-wrap` は既定の `nil` で文字単位、`t` で空白や CJK 文字の間を使い、禁則処理を
+適用して折り返します。継続行には行番号を表示しません。
+`M-x toggle-truncate-lines` で切り詰めを切り替え、`M-x visual-line-mode` で単語単位の
+折り返しを切り替えます。`(visual-line-mode 1)` で有効、0 以下で無効にします。
+設定は全バッファ共通で、C-n/C-p は引き続き論理行単位で移動します。端末画面を持つ
+バッファとミニバッファの表示は従来どおりです。両コマンドに既定のキーはありません。
+
 ## バッファ
 
 各ファイルは自分のバッファで開き、他のバッファはテキスト、ポイント、undo、スクロール位置、
@@ -1307,6 +1316,7 @@ import を外せば拡張を取り除けます。
 `(find-file "path")` (`~` は展開)、`save-buffer`、`kill-emacs`、`skk-mode`、
 `zoom-in` / `zoom-out` / `zoom-reset`、
 `(eww "url")`、`(background-shader "path")`、`(setq background-shader-dim 0.6)`、
+`(setq truncate-lines nil)`、`(setq word-wrap t)`、`visual-line-mode`、`toggle-truncate-lines`、
 `(rss-feed "url")`、`(setq fetch-command "...")`、
 `(setq eww-search-prefix "...")`、`(ignore-errors ...)` (本体を評価し、失敗してもファイルの読込を止めずに `nil` を返す)、
 そして `(hydra "PREFIX" "hint")` が使えます。hydra は

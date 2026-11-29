@@ -1,6 +1,6 @@
 import std/[os, unicode, sets, tables, math, strutils, times]
 import windy, boxy, pixie, opengl
-import panes
+import panes, wrap
 import buffer, syntax, pictures, textgamma
 when not defined(windows) and not defined(macosx): import std/osproc
 
@@ -448,7 +448,8 @@ proc drawLine(r: Renderer, line: seq[Rune], row, scroll: int, cursor = -1,
               composition: seq[Rune] = @[], imeCursor = 0,
               x0 = 0, width = -1, tint = theme.fg, faces: seq[Face] = @[],
               marks: seq[int8] = @[], paren = [-1, -1], bgs: seq[int8] = @[],
-              bolds: seq[int8] = @[], decorations: seq[TextDecoration] = @[]) =
+              bolds: seq[int8] = @[], decorations: seq[TextDecoration] = @[],
+              paintCursor = true) =
   let visible = if width < 0: r.pw else: width
   let rs = displayLine(line, composition, cursor)
   let caret = if composition.len > 0 and cursor >= 0: cursor + imeCursor else: cursor
@@ -465,7 +466,7 @@ proc drawLine(r: Renderer, line: seq[Rune], row, scroll: int, cursor = -1,
       let original = if cursor >= 0 and i >= cursor + composition.len: i - composition.len else: i
       let selected = not composing and original >= selectionStart and original < selectionEnd
       let matched = not composing and original >= matchStart and original < matchEnd
-      let underCursor = caret >= 0 and at < span.cell + span.width and at + size > span.cell
+      let underCursor = paintCursor and caret >= 0 and at < span.cell + span.width and at + size > span.cell
       # The popup has a frame, so wide runes cut by its edges are skipped.
       let shown = if width < 0: at + size > scroll and at < scroll + visible
         else: at >= scroll and at + size <= scroll + visible
@@ -500,7 +501,7 @@ proc drawLine(r: Renderer, line: seq[Rune], row, scroll: int, cursor = -1,
               (r.rowY(row+1) - 2).float32, (size*r.cellW).float32, 2),
               if mark == 5: faceColor(face, tint) else: [theme.err, theme.warn, theme.info, theme.hint][mark - 1])
       cell += width
-    if pass == 0 and caret >= 0: r.fill(x0+span.cell-scroll, row, span.width, theme.cursor)
+    if pass == 0 and paintCursor and caret >= 0: r.fill(x0+span.cell-scroll, row, span.width, theme.cursor)
 
 proc status*(r: Renderer, window: Window, text: string, row: int, cursor = -1,
             composition: seq[Rune] = @[], imeCursor = 0, x0 = 0, width = -1, tint = theme.fg) =
@@ -713,9 +714,11 @@ type
     bgs*: seq[seq[int8]]     # per rune: 1-8 an ANSI background colour
     bolds*: seq[seq[int8]]   # per rune: 1 = bold
     fold*: seq[int8]
-    extra*: seq[int]         # rows under each line (inline images); missing = 0
+    extra*: seq[int]         # continuation + image rows under each line; missing = 0
     pictures*: seq[Picture]
     lineColors*: seq[int8]
+    wrapping*, words*: bool
+    clipped*: int  # rows clipped from the top logical line
     lineNumbers*: bool
     margin*: int
     modeLine*: string
@@ -798,21 +801,23 @@ proc drawThumbnail(r: Renderer, key: string, anchor: Anchor) =
   r.gpu.drawRect(rect(x - 4, y - 4, w + 8, h + 8), theme.border)
   r.gpu.drawImage(key, rect(x, y, w, h))
 
-proc drawPicture(r: Renderer, pic: Picture, x, y, maxH: int) =
+proc drawPicture(r: Renderer, pic: Picture, x, y, maxH: int, skip = 0) =
   ## The picture at (x, y), at most maxH pixels tall: a picture running off the
   ## pane's bottom is cropped (one cropped copy per picture is kept).
-  if not r.gpu.contains(pic.key) or maxH <= 0: return
-  if pic.h <= maxH:
+  if not r.gpu.contains(pic.key) or maxH <= 0 or skip >= pic.h: return
+  if skip == 0 and pic.h <= maxH:
     r.gpu.drawImage(pic.key, rect(x.float32, y.float32, pic.w.float32, pic.h.float32))
     return
   if pic.key notin pictureSources: return
   let src = pictureSources[pic.key]
-  let srcH = clamp(int(src.height.float * maxH.float / pic.h.float), 1, src.height)
-  let cropKey = pic.key & "#" & $srcH
+  let height = min(maxH, pic.h - skip)
+  let srcY = clamp(int(src.height.float * skip.float / pic.h.float), 0, src.height - 1)
+  let srcH = clamp(int(src.height.float * height.float / pic.h.float), 1, src.height - srcY)
+  let cropKey = pic.key & "#" & $srcY & ":" & $srcH
   if not r.gpu.contains(cropKey):
-    r.gpu.addImage(cropKey, src.subImage(0, 0, src.width, srcH))
+    r.gpu.addImage(cropKey, src.subImage(0, srcY, src.width, srcH))
     pictureCrops.mgetOrPut(pic.key, @[]).add cropKey
-  r.gpu.drawImage(cropKey, rect(x.float32, y.float32, pic.w.float32, maxH.float32))
+  r.gpu.drawImage(cropKey, rect(x.float32, y.float32, pic.w.float32, height.float32))
 
 proc drawPane(r: Renderer, window: Window, p: var PaneView, composition: seq[Rune],
               imeCursor: int, textCursor: bool) =
@@ -829,22 +834,33 @@ proc drawPane(r: Renderer, window: Window, p: var PaneView, composition: seq[Run
   let cols = max(1, r.cols - gutter)
   let comp = if showCursor: composition else: @[]
   let cursor = if p.active: b.cursor else: p.cursor
-  let span = cursorSpan(displayLine(b.lines[cursor.line], comp, cursor.col),
-    cursor.col + (if showCursor: imeCursor else: 0))
-  # Hidden (folded) lines take no row: rows count shown lines from the top.
   let fold = p.fold
   let extra = p.extra
-  var top = p.top  # (locals: a nested proc cannot capture the var parameter)
-  var left = p.left
+  let wrapping = p.wrapping
+  let words = p.words
   proc hidden(n: int): bool = n < fold.len and fold[n] == 1
-  proc below(n: int): int = (if n < extra.len: max(0, extra[n]) else: 0)  # image rows under line n
-  proc rowOf(n: int): int =  # the row line n lands on, counting shown lines (and their image rows) from the top
+  proc shown(n: int): seq[Rune] =
+    if n < fold.len and fold[n] == 2: b.lines[n] & " ...".toRunes else: b.lines[n]
+  let cursorText = displayLine(shown(cursor.line), comp, cursor.col)
+  let span = cursorSpan(cursorText, cursor.col + (if showCursor: imeCursor else: 0))
+  let cursorStarts = if wrapping: segmentStarts(cursorText, cols, words) else: @[0]
+  var cursorSegment = 0
+  for i, start in cursorStarts:
+    if start <= cursor.col + (if showCursor: imeCursor else: 0): cursorSegment = i
+  let cursorScroll = if wrapping: cellCol(cursorText, cursorStarts[cursorSegment]) else: p.left
+  var top = p.top
+  var left = p.left
+  proc below(n: int): int = rowsBelow(extra, n)
+  proc rowOf(n: int): int =
     for i in top..<n:
       if not hidden(i): result += 1 + below(i)
-  if cursor.line < top or rowOf(cursor.line) + below(cursor.line) >= r.rows:
-    # Recentre: the cursor line about half way down, never pushed off by a tall picture above.
+  p.clipped = if wrapping: clamp(p.clipped, 0, below(top)) else: 0
+  let cursorBelow = if wrapping: cursorSegment else: below(cursor.line)
+  if cursor.line < top or rowOf(cursor.line) + cursorSegment < p.clipped or
+      rowOf(cursor.line) + cursorBelow - p.clipped >= r.rows:
+    p.clipped = 0
     top = cursor.line
-    var back = r.rows div 2 - below(cursor.line)
+    var back = r.rows div 2 - cursorBelow
     while top > 0 and back > 0:
       var prev = top - 1
       while prev > 0 and hidden(prev): dec prev
@@ -853,67 +869,94 @@ proc drawPane(r: Renderer, window: Window, p: var PaneView, composition: seq[Run
       if cost > back: break
       back -= cost
       top = prev
-  let cursorRow = rowOf(cursor.line)
-  if span.cell < left: left = span.cell
-  if span.cell + span.width > left + cols: left = max(0, span.cell + span.width - cols)
+  # A single logical line can be taller than the pane.
+  if wrapping and top == cursor.line:
+    p.clipped = clamp(p.clipped, max(0, cursorSegment - r.rows + 1), cursorSegment)
+  let cursorRow = rowOf(cursor.line) + cursorSegment - p.clipped
+  if wrapping: left = 0
+  else:
+    if span.cell < left: left = span.cell
+    if span.cell + span.width > left + cols: left = max(0, span.cell + span.width - cols)
   p.top = top
   p.left = left
   when defined(windows) or defined(macosx):
-    if showCursor: window.imePos = ivec2(r.cellX(gutter+span.cell-left).int32, r.rowY(cursorRow+1).int32)
+    if showCursor:
+      window.imePos = ivec2(r.cellX(gutter+span.cell-(if wrapping: cursorScroll else: left)).int32,
+        r.rowY(cursorRow+1).int32)
   let selection = b.region
   let pair = if showCursor: matchParen(b.lines, p.faces, cursor.line, cursor.col) else: @[]
   var offset = b.offset((min(top, b.lines.high), 0))
-  var row = 0
+  var row = -p.clipped
   for line in top..<b.lines.len:
     if row >= r.rows: break
     if hidden(line):
       offset += b.lines[line].len + 1
       continue
-    if line < p.lineColors.len and p.lineColors[line] in 1'i8..4'i8:
-      r.band(row, theme.review[p.lineColors[line]])
-    elif line < p.lineColors.len and p.lineColors[line] == 5:  # a highlighted line (the place followed)
-      r.band(row, theme.region)
     let at = if showCursor and line == cursor.line: cursor.col else: -1
     var paren = [-1, -1]
     for i, pp in pair:
       if pp.line == line: paren[i] = pp.col
-    if p.lineNumbers:
-      r.drawLine(align($(line + 1), gutter - 2).toRunes, row, 0, width = gutter - 2,
-        tint = if line == cursor.line: theme.lineNoNow else: theme.lineNo)
-    # A folded headline ends in "..." like Emacs' ellipsis for hidden text.
-    let shownLine = if line < fold.len and fold[line] == 2: b.lines[line] & " ...".toRunes else: b.lines[line]
+    let shownLine = shown(line)
     var decorations: seq[TextDecoration]
     for decorate in lineDecorators: decorations.add decorate(b, line, cursor.line)
-    r.drawLine(shownLine, row, left, at,
-      if p.active and b.regionActive: selection.a-offset else: -1,
-      if p.active and b.regionActive: selection.z-offset else: -1,
-      if p.matchStart >= 0: p.matchStart-offset else: -1,
-      if p.matchStart >= 0: p.matchStart+p.matchLen-offset else: -1,
-      if at >= 0: comp else: @[], imeCursor,
-      faces = if line < p.faces.len: p.faces[line] else: @[],
-      marks = if line < p.marks.len: p.marks[line] else: @[], paren = paren,
-      x0 = gutter, width = cols, bgs = if line < p.bgs.len: p.bgs[line] else: @[],
-      bolds = if line < p.bolds.len: p.bolds[line] else: @[], decorations = decorations)
-    for pic in p.pictures:
-      if pic.line == line and pic.annotation.len > 0:
-        r.drawLine("▌".toRunes, row, 0, x0 = gutter + cols - 1, width = 1, tint = theme.label)
+    let displayed = displayLine(shownLine, if at >= 0: comp else: @[], at)
+    let starts = if wrapping: segmentStarts(displayed, cols, words) else: @[0]
+    for segment, first in starts:
+      if row >= r.rows: break
+      if row >= 0:
+        if line < p.lineColors.len and p.lineColors[line] in 1'i8..4'i8:
+          r.band(row, theme.review[p.lineColors[line]])
+        elif line < p.lineColors.len and p.lineColors[line] == 5:  # a highlighted line (the place followed)
+          r.band(row, theme.region)
+        if p.lineNumbers and segment == 0:
+          r.drawLine(align($(line + 1), gutter - 2).toRunes, row, 0, width = gutter - 2,
+            tint = if line == cursor.line: theme.lineNoNow else: theme.lineNo)
+        let scroll = if wrapping: cellCol(displayed, first) else: left
+        let width = if wrapping and segment + 1 < starts.len:
+            min(cols, cellCol(displayed, starts[segment + 1]) - scroll)
+          else: cols
+        r.drawLine(shownLine, row, scroll, at,
+          if p.active and b.regionActive: selection.a-offset else: -1,
+          if p.active and b.regionActive: selection.z-offset else: -1,
+          if p.matchStart >= 0: p.matchStart-offset else: -1,
+          if p.matchStart >= 0: p.matchStart+p.matchLen-offset else: -1,
+          if at >= 0: comp else: @[], imeCursor,
+          faces = if line < p.faces.len: p.faces[line] else: @[],
+          marks = if line < p.marks.len: p.marks[line] else: @[], paren = paren,
+          x0 = gutter, width = width, bgs = if line < p.bgs.len: p.bgs[line] else: @[],
+          bolds = if line < p.bolds.len: p.bolds[line] else: @[], decorations = decorations,
+          paintCursor = not wrapping or segment == cursorSegment)
+        if segment == 0:
+          for pic in p.pictures:
+            if pic.line == line and pic.annotation.len > 0:
+              r.drawLine("▌".toRunes, row, 0, x0 = gutter + cols - 1, width = 1, tint = theme.label)
+      inc row
     offset += b.lines[line].len + 1
-    inc row
     # The rows under a line hold its picture, cropped at the pane's bottom.
     if below(line) > 0:
       for pic in p.pictures:
         if pic.line == line and row < r.rows:
           if pic.annotation.len > 0:
-            if row + pic.rowOffset < r.rows:
+            if row + pic.rowOffset in 0..<r.rows:
               r.drawLine(("  ▌ " & pic.annotation).toRunes, row + pic.rowOffset, 0,
                 x0 = gutter, width = cols, tint = theme.lineNo)
           else:
-            r.drawPicture(pic, r.cellX(gutter), r.rowY(row), (r.rows - row) * r.cellH)
-      row += below(line)
+            r.drawPicture(pic, r.cellX(gutter), r.rowY(max(0, row)),
+              (r.rows - max(0, row)) * r.cellH, max(0, -row) * r.cellH)
+      row += max(0, below(line) - (starts.len - 1))
   r.glyphHook = nil
-  if p.box.lines.len > 0 and p.box.line >= top and rowOf(p.box.line) < r.rows:
-    r.cursorBox(p.box.lines, p.box.selected, gutter + p.box.cell - left, rowOf(p.box.line),
-      p.box.maxRows, p.box.top, p.box.tags, p.box.details)
+  if p.box.lines.len > 0 and p.box.line >= top:
+    var boxRow = rowOf(p.box.line) - p.clipped
+    var boxScroll = left
+    if wrapping:
+      let text = shown(p.box.line)
+      for i, first in segmentStarts(text, cols, words):
+        if cellCol(text, first) <= p.box.cell:
+          boxRow = rowOf(p.box.line) + i - p.clipped
+          boxScroll = cellCol(text, first)
+    if boxRow in 0..<r.rows:
+      r.cursorBox(p.box.lines, p.box.selected, gutter + p.box.cell - boxScroll, boxRow,
+        p.box.maxRows, p.box.top, p.box.tags, p.box.details)
   # The mode line: the selected pane's in the mode line colours, the others dimmed.
   r.band(r.rows, if p.active: theme.modeLine else: theme.popup)
   r.status(window, p.modeLine, r.rows, tint = if p.active: theme.modeLineFg else: theme.label)

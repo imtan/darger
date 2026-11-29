@@ -2,11 +2,12 @@
 ## windows. A pane shows one buffer with its own scroll and point; place() gives
 ## every pane its cells in the frame, and the editor draws them.
 import std/unicode
-import buffer
+import buffer, wrap
 
 type
   Pane* = ref object
     buf*: Buffer
+    clipped*: int          # display rows skipped within top
     top*, left*: int       # scroll
     cursor*: Point         # the point in buf while the pane is not selected
     x*, y*, w*, h*: int    # cells from the last place(); h includes the mode line row
@@ -170,10 +171,10 @@ proc shownBetween*(fold: seq[int8], a, z: int, extra: seq[int] = @[]): int =
     if not hiddenLine(fold, n): result += 1 + rowsBelow(extra, n)
 
 proc pointAt*(lines: seq[seq[Rune]], fold: seq[int8], top, left, gutter, cx, cy: int,
-              extra: seq[int] = @[]): Point =
+              extra: seq[int] = @[], cols = 0, words = false): Point =
   ## The buffer point under text cell (cx, cy) of a pane scrolled to (top, left), skipping
   ## hidden (folded) lines; below the last line, the end of the last shown line. `extra`
-  ## gives the rows under each line (inline images); a click on them is the line's end.
+  ## gives continuation + image rows; cols > 0 enables wrapping. Image clicks go to EOL.
   var line = max(0, min(top, lines.high))
   var row = 0
   var last = line
@@ -191,6 +192,15 @@ proc pointAt*(lines: seq[seq[Rune]], fold: seq[int8], top, left, gutter, cx, cy:
       row += below
     inc line
   if line > lines.high: line = last
+  if cols > 0:
+    let shown = if line < fold.len and fold[line] == 2: lines[line] & " ...".toRunes else: lines[line]
+    let starts = segmentStarts(shown, cols, words)
+    let segment = cy - (if onPicture: row - 1 else: row)
+    if segment >= starts.len: return (line, lines[line].len)
+    let first = starts[max(0, segment)]
+    let finish = if segment + 1 < starts.len: starts[segment + 1] else: shown.len
+    return (line, min(lines[line].len, min(finish,
+      runeCol(shown, cellCol(shown, first) + max(0, cx - gutter)))))
   if onPicture: return (line, lines[line].len)
   let cell = max(0, left + cx - gutter)
   (line, min(runeCol(lines[line], cell), lines[line].len))

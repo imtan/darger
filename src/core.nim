@@ -4,7 +4,7 @@ import std/[os, osproc, tempfiles, strutils, times, unicode, tables, sets, math,
 import windy, vmath
 when defined(macosx): import macwin
 import buffer, buffers, render, skk, lisp, recent, syntax, complete, lsp, panes, hydra
-import remote
+import remote, wrap
 export panes, buffer.remoteLoad, buffer.remoteSave, complete.remoteList
 
 var remoteExists*: proc(path: string): tuple[exists, isDir: bool]
@@ -85,6 +85,8 @@ const
 (global-set-key "C-x k" 'kill-buffer)
 (setq skk-egg-like-newline t)
 (setq skk-kutouten-type "jp")
+(setq truncate-lines t)
+(setq word-wrap nil)
 (global-set-key "C-x 2" 'split-window-below)
 (global-set-key "C-x 3" 'split-window-right)
 (global-set-key "C-x 0" 'delete-window)
@@ -424,7 +426,7 @@ proc switchTo*(buf: Buffer) =
   pane.buf = b
   let slot = reg.slot(b)
   if overlay: (overlayTop = slot.top; overlayLeft = slot.left)
-  else: (renderer.top = slot.top; renderer.left = slot.left)
+  else: (renderer.top = slot.top; renderer.left = slot.left; pane.clipped = 0)
   if slot.lang.name.len == 0 or slot.langPath != b.path: detectLang()
   else: lang = slot.lang
   shownBuf = nil
@@ -464,6 +466,7 @@ proc killBuffer*(buf: Buffer) =
       p.buf = reg.current
       p.cursor = (0, 0)
       (p.top, p.left) = (0, 0)
+      p.clipped = 0
   if buf == b: switchTo(reg.current)
 
 proc selectPane*(p: Pane) =
@@ -474,11 +477,13 @@ proc selectPane*(p: Pane) =
   pane.top = renderer.top
   pane.left = renderer.left
   let target = p.buf
+  let clipped = p.clipped
   pane = p
   if target != b: switchTo(target)
   else: pane.buf = b
   renderer.top = p.top
   renderer.left = p.left
+  p.clipped = clipped
   let line = min(p.cursor.line, b.lines.high)
   b.cursor = (line, min(p.cursor.col, b.lines[line].len))
   b.goal = -1
@@ -490,7 +495,8 @@ proc splitPane*(below: bool) =
   if not pane.canSplit(below):
     echoLine = "Window too small to split"
     return
-  layout.split(pane, below, Pane(buf: b, top: renderer.top, left: renderer.left, cursor: b.cursor))
+  layout.split(pane, below, Pane(buf: b, top: renderer.top, left: renderer.left,
+    clipped: pane.clipped, cursor: b.cursor))
   layoutPanes()
 
 proc deletePane*() =
@@ -541,6 +547,14 @@ proc marginFor*(buf: Buffer, paneWidth: int): int =
     let margin = provider(buf, paneWidth)
     if margin != 0: return margin
 
+proc wraps(buf: Buffer): bool =
+  not buf.screenModel and interp.env.values["truncate-lines"].kind == vNil
+
+proc wordWrap(): bool = interp.env.values["word-wrap"].kind != vNil
+
+proc rowsUnder(buf: Buffer, cols: int): seq[int] =
+  rowsUnder(buf.lines, folds(buf), pictures(buf).extra, cols, wraps(buf), wordWrap())
+
 proc mouseEvent*(cx, cy, button: int, pressed: bool): bool =
   ## An extension (a terminal reporting the mouse) may take a click or wheel notch.
   let p = layout.paneAt(cx, cy)
@@ -551,9 +565,20 @@ proc mouseEvent*(cx, cy, button: int, pressed: bool): bool =
 proc windmove*(dx, dy: int) =
   ## C-c <arrow>: the window in that direction from the cursor, as windmove does.
   layoutPanes()
-  let row = clamp(pane.y + shownBetween(folds(b), renderer.top, b.cursor.line, pictures(b).extra),
-    pane.y, pane.y + pane.h - 1)
-  let col = clamp(pane.x + gutterFor(b) + marginFor(b, pane.w) + b.cellCol(b.cursor) - renderer.left, pane.x, pane.x + pane.w - 1)
+  let cols = max(1, pane.w - gutterFor(b) - marginFor(b, pane.w))
+  let baseRow = shownBetween(folds(b), renderer.top, b.cursor.line, rowsUnder(b, cols)) - pane.clipped
+  var row = baseRow
+  var cell = b.cellCol(b.cursor) - renderer.left
+  if wraps(b):
+    let fold = folds(b)
+    let text = if b.cursor.line < fold.len and fold[b.cursor.line] == 2:
+        b.lines[b.cursor.line] & " ...".toRunes else: b.lines[b.cursor.line]
+    for i, start in segmentStarts(text, cols, wordWrap()):
+      if start <= b.cursor.col:
+        cell = b.cellCol(b.cursor) - cellCol(text, start)
+        row = baseRow + i
+  row = clamp(pane.y + row, pane.y, pane.y + pane.h - 1)
+  let col = clamp(pane.x + gutterFor(b) + marginFor(b, pane.w) + cell, pane.x, pane.x + pane.w - 1)
   let next = layout.neighbour(pane, dx, dy, col, row)
   if next == nil:
     echoLine = "No window " & (if dx > 0: "right" elif dx < 0: "left" elif dy > 0: "below" else: "above")
@@ -567,8 +592,9 @@ proc clickAt*(cx, cy: int) =
   if p == nil: return
   if p != pane: selectPane(p)
   if cy - p.y >= p.h - 1: return
-  b.cursor = pointAt(b.lines, folds(b), renderer.top, renderer.left, gutterFor(b) + marginFor(b, p.w), cx - p.x, cy - p.y,
-    pictures(b).extra)
+  b.cursor = pointAt(b.lines, folds(b), renderer.top, renderer.left, gutterFor(b) + marginFor(b, p.w), cx - p.x, cy - p.y + p.clipped,
+    rowsUnder(b, p.w - gutterFor(b) - marginFor(b, p.w)),
+    if wraps(b): max(1, p.w - gutterFor(b) - marginFor(b, p.w)) else: 0, wordWrap())
   b.regionActive = false
   b.goal = -1
   moveDirection = 0
@@ -580,11 +606,34 @@ proc wheelAt*(cx, cy, delta: int) =
   if p == nil or delta == 0: return
   let buf = if p == pane: b else: p.buf
   let fold = folds(buf)
-  let extra = pictures(buf).extra
+  let extra = rowsUnder(buf, p.w - gutterFor(buf) - marginFor(buf, p.w))
   let count = buf.lines.len
   let rows = max(1, p.h - 1)
   var top = if p == pane: renderer.top else: p.top
   var cursor = if p == pane: b.cursor else: p.cursor
+  if wraps(buf):
+    let cols = max(1, p.w - gutterFor(buf) - marginFor(buf, p.w))
+    let total = shownBetween(fold, 0, count, extra)
+    let targetRow = clamp(shownBetween(fold, 0, top, extra) + p.clipped + delta, 0, max(0, total - rows))
+    top = pointAt(buf.lines, fold, 0, 0, 0, 0, targetRow, extra, cols, wordWrap()).line
+    p.clipped = targetRow - shownBetween(fold, 0, top, extra)
+    var cursorRow = shownBetween(fold, 0, cursor.line, extra)
+    let text = if cursor.line < fold.len and fold[cursor.line] == 2:
+        buf.lines[cursor.line] & " ...".toRunes else: buf.lines[cursor.line]
+    for i, start in segmentStarts(text, cols, wordWrap()):
+      if start <= cursor.col: cursorRow = shownBetween(fold, 0, cursor.line, extra) + i
+    if cursorRow < targetRow or cursorRow >= targetRow + rows:
+      cursor = pointAt(buf.lines, fold, 0, 0, 0, 0,
+        clamp(cursorRow, targetRow, targetRow + rows - 1), extra, cols, wordWrap())
+    if p == pane:
+      renderer.top = top
+      b.cursor = cursor
+      b.goal = -1
+      moveDirection = 0
+    else:
+      p.top = top
+      p.cursor = cursor
+    return
   let last = shownLine(fold, count, buf.lines.high, -1)
   let maxTop = max(0, stepShown(fold, count, last, -(rows - 1), extra))
   top = clamp(stepShown(fold, count, top, delta, extra), 0, maxTop)
@@ -1110,8 +1159,32 @@ proc page*(buf: Buffer, full: string) =
   ## A page is a screen of shown lines: hidden (folded) lines do not count.
   let direction = if full in ["C-v", "pagedown"]: 1 else: -1
   let fold = folds(buf)
-  let extra = pictures(buf).extra
+  let extra = rowsUnder(buf, pane.w - gutterFor(buf) - marginFor(buf, pane.w))
   let count = buf.lines.len
+  if wraps(buf):
+    let cols = max(1, pane.w - gutterFor(buf) - marginFor(buf, pane.w))
+    let total = shownBetween(fold, 0, count, extra)
+    let topRow = shownBetween(fold, 0, renderer.top, extra) + pane.clipped
+    if (direction > 0 and topRow + renderer.rows >= total) or (direction < 0 and topRow == 0):
+      echoLine = if direction > 0: "End of buffer" else: "Beginning of buffer"
+      return
+    let delta = direction * max(1, renderer.rows - 2)
+    var cursorRow = shownBetween(fold, 0, buf.cursor.line, extra)
+    var cell = buf.cellCol(buf.cursor)
+    let text = if buf.cursor.line < fold.len and fold[buf.cursor.line] == 2:
+        buf.lines[buf.cursor.line] & " ...".toRunes else: buf.lines[buf.cursor.line]
+    for i, start in segmentStarts(text, cols, wordWrap()):
+      if start <= buf.cursor.col:
+        cursorRow = shownBetween(fold, 0, buf.cursor.line, extra) + i
+        cell = buf.cellCol(buf.cursor) - cellCol(text, start)
+    buf.cursor = pointAt(buf.lines, fold, 0, 0, 0, cell,
+      clamp(cursorRow + delta, 0, total - 1), extra, cols, wordWrap())
+    buf.goal = -1
+    buf.last = "move"
+    let targetRow = clamp(topRow + delta, 0, max(0, total - renderer.rows))
+    renderer.top = pointAt(buf.lines, fold, 0, 0, 0, 0, targetRow, extra, cols, wordWrap()).line
+    pane.clipped = targetRow - shownBetween(fold, 0, renderer.top, extra)
+    return
   let last = shownLine(fold, count, buf.lines.high, -1)
   if direction > 0 and shownBetween(fold, renderer.top, last + 1, extra) <= renderer.rows:
     echoLine = "End of buffer"
@@ -1132,7 +1205,21 @@ proc recenter*(buf: Buffer) =
     of 0: renderer.rows div 2
     of 1: 0
     else: renderer.rows - 1
-  renderer.top = stepShown(folds(buf), buf.lines.len, buf.cursor.line, -row, pictures(buf).extra)
+  let cols = max(1, pane.w - gutterFor(buf) - marginFor(buf, pane.w))
+  let extra = rowsUnder(buf, cols)
+  let fold = folds(buf)
+  if wraps(buf):
+    var cursorRow = shownBetween(fold, 0, buf.cursor.line, extra)
+    let text = if buf.cursor.line < fold.len and fold[buf.cursor.line] == 2:
+        buf.lines[buf.cursor.line] & " ...".toRunes else: buf.lines[buf.cursor.line]
+    for i, start in segmentStarts(text, cols, wordWrap()):
+      if start <= buf.cursor.col: cursorRow = shownBetween(fold, 0, buf.cursor.line, extra) + i
+    let targetRow = max(0, cursorRow - row)
+    renderer.top = pointAt(buf.lines, fold, 0, 0, 0, 0, targetRow, extra, cols, wordWrap()).line
+    pane.clipped = targetRow - shownBetween(fold, 0, renderer.top, extra)
+  else:
+    renderer.top = stepShown(fold, buf.lines.len, buf.cursor.line, -row, extra)
+    pane.clipped = 0
   recenterCycle = (recenterCycle + 1) mod 3
 
 
@@ -1378,6 +1465,19 @@ for (name, factor) in [("zoom-in", 1.1'f32), ("zoom-out", 1 / 1.1'f32), ("zoom-r
       args.arity(0, 0)
       zoom(f)
       nilValue())
+
+interp.defPrimitive("toggle-truncate-lines", proc(args: seq[Value]): Value =
+  args.arity(0, 0)
+  let on = interp.env.values["truncate-lines"].kind == vNil
+  interp.env.values["truncate-lines"] = Value(kind: if on: vTrue else: vNil)
+  nilValue())
+interp.defPrimitive("visual-line-mode", proc(args: seq[Value]): Value =
+  args.arity(0, 1)
+  let on = if args.len > 0: args[0].asNumber > 0
+    else: interp.env.values["truncate-lines"].kind != vNil or not wordWrap()
+  interp.env.values["truncate-lines"] = Value(kind: if on: vNil else: vTrue)
+  if on: interp.env.values["word-wrap"] = Value(kind: vTrue)
+  nilValue())
 
 interp.defPrimitive("skk-mode", proc(args: seq[Value]): Value =
   args.arity(0, 1)
@@ -1852,13 +1952,17 @@ proc redraw*(hover = thNone, maximized = false) =
   for p in leaves:
     if p == pane:
       views.add PaneView(b: displayed, x: p.x, y: p.y, w: p.w, h: p.h,
-        top: renderer.top, left: renderer.left, cursor: displayed.cursor, active: true,
+        top: renderer.top, left: renderer.left, clipped: p.clipped, cursor: displayed.cursor, active: true,
         faces: displayFaces, marks: if displayed == b: shownMarks else: @[],
         bgs: if displayed == b: provided(backProviders, b)
              elif view != nil and view.bgs != nil: view.bgs() else: @[],
         bolds: provided(boldProviders, displayed),
         fold: if displayed == b: folds(b) else: @[],
-        extra: if displayed == b: shownPictures.extra else: @[],
+        extra: rowsUnder(displayed.lines, if displayed == b: folds(b) else: @[],
+          if displayed == b: shownPictures.extra else: @[],
+          p.w - (if displayed == b: gutterFor(b) else: 0) - marginFor(displayed, p.w),
+          wraps(displayed), wordWrap()),
+        wrapping: wraps(displayed), words: wordWrap(),
         pictures: if displayed == b: shownPictures.pictures else: @[],
         lineColors: if view != nil and view.colors != nil: view.colors() else: bands(displayed),
         lineNumbers: displayed == b and gutterFor(b) > 0, margin: marginFor(displayed, p.w),
@@ -1870,9 +1974,10 @@ proc redraw*(hover = thNone, maximized = false) =
       let line = min(p.cursor.line, buf.lines.high)
       p.cursor = (line, min(p.cursor.col, buf.lines[line].len))
       let pics = pictures(buf)
-      views.add PaneView(b: buf, x: p.x, y: p.y, w: p.w, h: p.h, top: p.top, left: p.left,
+      views.add PaneView(b: buf, x: p.x, y: p.y, w: p.w, h: p.h, top: p.top, left: p.left, clipped: p.clipped,
         cursor: p.cursor, active: false, faces: facesOf(buf), fold: folds(buf), lineNumbers: gutterFor(buf) > 0,
-        extra: pics.extra, pictures: pics.pictures, lineColors: bands(buf), margin: marginFor(buf, p.w),
+        extra: rowsUnder(buf, p.w - gutterFor(buf) - marginFor(buf, p.w)),
+        wrapping: wraps(buf), words: wordWrap(), pictures: pics.pictures, lineColors: bands(buf), margin: marginFor(buf, p.w),
         bgs: provided(backProviders, buf), marks: provided(markProviders, buf),
         bolds: provided(boldProviders, buf),
         modeLine: modeLineText(buf, reg.displayName(buf), p.cursor, modeNameOf(buf), ""),
@@ -1892,5 +1997,6 @@ proc redraw*(hover = thNone, maximized = false) =
     "darger — " & name, hover, maximized, thumbnail,
     if prefix in hydraHints: hydraHints[prefix] else: @[])
   for i, p in leaves:  # the scroll each pane settled on, so its cursor stays in view
+    p.clipped = views[i].clipped
     if p == pane: (renderer.top = views[i].top; renderer.left = views[i].left)
     else: (p.top = views[i].top; p.left = views[i].left)

@@ -950,6 +950,15 @@ others just show their buffer with its highlighting and folds. Killing a buffer
 shown in another window puts the most recently used buffer there. The prompt popup
 and the echo line belong to the frame, not to a window.
 
+Long lines truncate and scroll horizontally by default: `truncate-lines` is `t`
+(Emacs defaults to `nil`). Set it to `nil` to wrap at the window's text width.
+`word-wrap` defaults to `nil` (character wrapping); `t` wraps at spaces or between
+CJK characters, respecting Japanese punctuation. Continuations have no line number.
+`M-x toggle-truncate-lines` switches truncation. `M-x visual-line-mode` toggles word
+wrapping; `(visual-line-mode 1)` enables it, zero or a negative argument disables it.
+These settings are global. C-n/C-p still move by logical lines. Terminal screen
+buffers and the minibuffer keep their existing display. Neither command has a default key.
+
 ## Buffers
 
 Every file opens in its own buffer; the other buffers keep their text, point, undo,
@@ -1445,6 +1454,7 @@ Besides `global-set-key`, `setq`, `message`,
 `(set-fallback-fonts "path;path")`, `(find-file "path")`
 (`~` expands), `save-buffer`, `kill-emacs`, `skk-mode`, `zoom-in` / `zoom-out` /
 `zoom-reset`, `(eww "url")`, `(background-shader "path")`, `(setq background-shader-dim 0.6)`,
+`(setq truncate-lines nil)`, `(setq word-wrap t)`, `visual-line-mode`, `toggle-truncate-lines`,
 `(rss-feed "url")`, `(setq fetch-command "...")`, `(setq eww-search-prefix "...")`, and
 `(ignore-errors ...)`, which evaluates its body and gives `nil` instead of stopping the
 file when it fails, `(hydra "PREFIX" "hint")`, which makes a one-key prefix sticky: after a bound

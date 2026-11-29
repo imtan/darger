@@ -10,6 +10,7 @@ type
     cursor*, mark*: Point
     regionActive*, markSet*, modified*, crlf*, bom*: bool
     path*, last*, saved: string
+    screenModel*: bool  # terminal screen columns must not wrap
     goal*: int
     kills*: seq[string]
     undoStack: seq[Snapshot]
@@ -316,6 +317,7 @@ proc command*(b: Buffer, cmd: string, clipboard = ""): string =
     if n + delta > total: return "End of buffer"
     b.cursor = b.point(n + delta)
   of "next-line", "previous-line":
+    # ponytail: C-n/C-p move logical lines; visual-line motion can be added when asked.
     let delta = if cmd == "next-line": 1 else: -1
     if b.cursor.line + delta < 0: return "Beginning of buffer"
     if b.cursor.line + delta > b.lines.high: return "End of buffer"

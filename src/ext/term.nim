@@ -194,6 +194,7 @@ when not defined(windows):
       if result.buf == nil:
         result.buf = newBuffer()
         reg.add(result.buf, name)
+      result.buf.screenModel = true
       terminals.add result
     if result.pty != nil: result.pty.close()
     if renderer.frameCols == 0:
