@@ -1480,7 +1480,10 @@ commits anything in progress). The mode line shows `[かな]`, `[カナ]` or `[S
 (latin); nothing when off. Pending romaji, `▽reading` and `▼candidate` are drawn
 inline at the cursor like an IME composition; the buffer changes only when kana
 complete or a conversion is committed, through the normal insert path (a commit is
-one undo step).
+one undo step). `(skk-mode 1)` in `~/.darger.el` turns SKK on from the start: as in
+Emacs, a positive argument turns it on, any other turns it off and no argument
+toggles, so the setting holds when the file is reloaded. `(skk-latin-mode 1)` instead
+starts it in latin: typing stays ASCII until C-j.
 
 - Direct input follows the DDSKK romaji rules: `nn`/`n'` → ん, a doubled consonant →
   っ, `x` + vowel / `xtu` / `xya` / `xwa` for small kana, `-` ー, `~` 〜, `! ? : [ ]`

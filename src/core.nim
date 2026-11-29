@@ -1380,9 +1380,18 @@ for (name, factor) in [("zoom-in", 1.1'f32), ("zoom-out", 1 / 1.1'f32), ("zoom-r
       nilValue())
 
 interp.defPrimitive("skk-mode", proc(args: seq[Value]): Value =
-  args.arity(0, 0)
+  args.arity(0, 1)
   # From M-x / M-: the committed reading belongs to the buffer, not the discarded prompt.
-  toggleSkk(if mode in ["eval", "execute"]: b else: target())
+  let t = if mode in ["eval", "execute"]: b else: target()
+  # As in Emacs: no argument toggles, a positive one turns SKK on, any other turns it
+  # off, so (skk-mode 1) in ~/.darger.el holds across the file's reloads.
+  if args.len == 0 or (args[0].asNumber > 0) != inputMethod.enabled: toggleSkk(t)
+  nilValue())
+interp.defPrimitive("skk-latin-mode", proc(args: seq[Value]): Value =
+  args.arity(0, 1)  # the argument is taken for Emacs's sake and ignored: this only enters latin
+  # SKK on but in ASCII, as DDSKK's skk-latin-mode from a hook: typing stays plain until C-j.
+  if not inputMethod.enabled: toggleSkk(if mode in ["eval", "execute"]: b else: target())
+  inputMethod.mode = Latin
   nilValue())
 interp.defPrimitive("find-file", proc(args: seq[Value]): Value =
   args.arity(1, 1)
