@@ -1149,7 +1149,7 @@ connects instead of spawning) in `~/.darger.el`:
 In an Org buffer (`.org`), C-c C-t cycles the headline at or above point through
 TODO, DONE and none; C-c C-c toggles a list item's `[ ]` / `[X]`; M-Enter adds a
 headline or list item of the same kind below the line (numbers advance, a checkbox
-comes empty); M-Left / M-Right promote and demote the headline; M-Up / M-Down swap
+comes empty), or a headline at the enclosing level after a plain line; M-Left / M-Right promote and demote the headline; M-Up / M-Down swap
 its subtree with the sibling above or below. C-c C-j lists the headlines like
 M-g l (the preview follows the selection, C-g returns, M-, comes back after a
 jump), C-c C-o follows the `[[link]]` at point (`id:` opens the note, `file:` and

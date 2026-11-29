@@ -261,7 +261,7 @@ M-x novel-format         選択範囲 (未選択なら全文) の英字・記号
   novel-file-suffixes    自動で有効にするファイル名の末尾。既定 nil。例 '(".novel" ".txt")
 C-c C-t                  見出しの TODO を巡回 (org-todo-keywords。選択キーがあれば 1 キー選択)
 C-c C-c                  チェックボックス [ ] / [X] を切り替え
-M-Enter                  同じ階層の見出し・項目を下に追加
+M-Enter                  同じ階層の見出し・項目を下に追加（本文行では見出しを作る）
 M-left / M-right         見出しの階層を上げる / 下げる
 M-up / M-down            サブツリーを上 / 下の兄弟と入れ替え
 TAB / Shift-TAB          見出しの折りたたみ（FOLDED → CHILDREN → SUBTREE）/ 全体（OVERVIEW → CONTENTS → SHOW ALL）

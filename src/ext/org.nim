@@ -548,10 +548,12 @@ interp.defPrimitive("org-move-subtree-down", proc(args: seq[Value]): Value =
   moveSubtree(true)
   nilValue())
 interp.defPrimitive("org-meta-return", proc(args: seq[Value]): Value =
-  ## A new headline or list item of the same kind below the current line.
+  ## A new headline or list item of the same kind below the current line; a plain
+  ## line gets a headline at the enclosing level.
   args.arity(0, 0)
   if orgBuffer():
-    let start = newItemPrefix(b.lines[b.cursor.line])
+    var start = newItemPrefix(b.lines[b.cursor.line])
+    if start.len == 0: start = newHeadingPrefix(b.lines, b.cursor.line)
     b.cursor.col = b.lines[b.cursor.line].len
     b.insert("\n" & start)
   nilValue())

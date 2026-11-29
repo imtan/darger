@@ -71,6 +71,9 @@ doAssert newItemPrefix(rs"9) ninth") == "10) "
 doAssert newItemPrefix(rs"- [X] done") == "- [ ] "
 doAssert newItemPrefix(rs"plain text") == ""
 doAssert newItemPrefix(rs"-dash") == ""
+doAssert newHeadingPrefix(@[rs"* A", rs"** B", rs"text"], 2) == "** "
+doAssert newHeadingPrefix(@[rs"* A", rs"", rs"text"], 2) == "* "
+doAssert newHeadingPrefix(@[rs"text"], 0) == "* "
 
 # links
 let l = rs"see [[id:abc][Note A]] and [[https://x.y]] here"

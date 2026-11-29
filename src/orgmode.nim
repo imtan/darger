@@ -168,6 +168,13 @@ proc newItemPrefix*(line: seq[Rune]): string =
   result = s[0..<i] & next & " "
   if j + 2 < s.len and s[j] == '[' and s[j+2] == ']': result.add "[ ] "
 
+proc newHeadingPrefix*(lines: seq[seq[Rune]], n: int): string =
+  ## M-RET on a plain line: stars for a headline at the level of the one enclosing
+  ## line n, "* " outside any headline.
+  var i = n
+  while i >= 0 and stars(lines[i]) == 0: dec i
+  repeat('*', if i >= 0: stars(lines[i]) else: 1) & " "
+
 proc linkAt*(line: seq[Rune], col: int): tuple[target, desc: string] =
   ## The [[target][desc]] or [[target]] link around column col, else ("", "").
   var i = 0
