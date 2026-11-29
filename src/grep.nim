@@ -21,8 +21,9 @@ proc parseHit*(line: string, vimgrep: bool): Hit =
   ## `path:line:col:text` (rg --vimgrep) or `path:line:text` (grep); line.len == 0 when it is neither.
   var rest = line
   var path = ""
-  # a Windows drive letter would confuse the first colon; paths here are POSIX
-  let p1 = rest.find(':')
+  # A Windows drive letter ("C:\dir\file:12:...") is part of the path, not the separator.
+  let drive = if rest.len > 2 and rest[0].isAlphaAscii and rest[1] == ':' and rest[2] in {'\\', '/'}: 2 else: 0
+  let p1 = rest.find(':', drive)
   if p1 <= 0: return
   path = rest[0..<p1]
   rest = rest[p1+1..^1]
@@ -109,7 +110,8 @@ proc runGrep*(dir, query: string, literal = false): tuple[hits: seq[Hit], error:
   try:
     var shell = quoteShell(cmd[0])
     for a in cmd[1..^1]: shell.add " " & quoteShell(a)
-    let (output, code) = execCmdEx(shell, options = {poUsePath})
+    # poDaemon: no console window on Windows (the editor is a GUI program).
+    let (output, code) = execCmdEx(shell, options = {poUsePath, poDaemon})
     if code > 1: return (@[], output.strip.splitLines[0])
     (parseHits(output, cmd[0] == "rg"), "")
   except OSError as e: (@[], e.msg)
