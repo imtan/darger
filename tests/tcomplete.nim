@@ -57,6 +57,15 @@ block files:
 expander = proc(term: string): seq[string] = (if term == "kensaku": @["けんさく", "検索"] else: @[])
 doAssert matches("kensaku", "全文検索") and matches("kensaku x", "検索 x") and not matches("kensaku", "入力")
 doAssert filter("kensaku", ["入力", "検索", "kensaku.txt"]) == @["kensaku.txt", "検索"]
+# a long list asks the expander once per term, not once per candidate
+var asked = 0
+expander = proc(term: string): seq[string] =
+  inc asked
+  @["けんさく", "検索"]
+var paths: seq[string]
+for i in 0..<1000: paths.add "src/file" & $i & ".nim"
+paths.add "docs/検索.md"
+doAssert filter("kensaku", paths) == @["docs/検索.md"] and asked == 1
 expander = nil
 doAssert not matches("kensaku", "全文検索")
 echo "tcomplete ok"

@@ -12,29 +12,52 @@ type Expander* = proc(term: string): seq[string]
 
 var expander*: Expander  ## nil: terms match as typed
 
+type Query* = seq[seq[string]]
+  ## Each term with its alternatives, lowered: what matches checks per candidate.
+
+proc compile*(query: string): Query =
+  ## Expands each term once, so a long candidate list does not ask the expander
+  ## (a dictionary lookup) again for every candidate.
+  for term in strutils.splitWhitespace(query):
+    var alts = @[lower(term)]
+    if expander != nil:
+      for alt in expander(term): alts.add lower(alt)
+    result.add alts
+
+proc isAscii(s: string): bool =
+  for c in s:
+    if c.ord >= 0x80: return false
+  true
+
+proc matches*(q: Query, candidate: string): bool =
+  # An ASCII candidate (most file paths) cannot hold a Japanese alternative, so the
+  # expander's (often thousands of) alternatives are skipped for it.
+  let ascii = isAscii(candidate)
+  let hay = if ascii: strutils.toLowerAscii(candidate) else: lower(candidate)
+  for alts in q:
+    var found = false
+    for alt in alts:
+      if ascii and not isAscii(alt): continue
+      if alt in hay:
+        found = true
+        break
+    if not found: return false
+  true
+
 proc matches*(query, candidate: string): bool =
   ## Every space-separated term of query occurs in candidate, in any order, ignoring
   ## case; a term also counts when one of the strings the expander gives for it does.
-  let hay = lower(candidate)
-  for term in strutils.splitWhitespace(query):
-    if lower(term) in hay: continue
-    var found = false
-    if expander != nil:
-      for alt in expander(term):
-        if lower(alt) in hay:
-          found = true
-          break
-    if not found: return false
-  true
+  matches(compile(query), candidate)
 
 proc filter*(query: string, all: openArray[string]): seq[string] =
   ## Matching candidates in source order, those starting with the first term first;
   ## one equal to the whole query goes before them, so Enter picks "foo" over "foo.txt".
   let terms = strutils.splitWhitespace(query)
   let first = if terms.len > 0: lower(terms[0]) else: ""
+  let q = compile(query)
   var rest: seq[string]
   for c in all:
-    if not matches(query, c): continue
+    if not matches(q, c): continue
     if lower(c).startsWith(first): result.add c else: rest.add c
   result.add rest
   let whole = lower(strutils.strip(query))

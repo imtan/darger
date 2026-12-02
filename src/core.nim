@@ -768,8 +768,9 @@ proc refreshCandidates*(force = false) =
   if isConsult(mode):  # kept in position order; consult-line does not match its line numbers
     cands = @[]
     candIdx = @[]
+    let q = compile(query)
     for i, c in candAll:
-      if matches(query, c[(if mode == "line": candSkip else: 0)..^1]):
+      if matches(q, c[(if mode == "line": candSkip else: 0)..^1]):
         cands.add c
         candIdx.add i
   else: cands = filter(query, candAll)
