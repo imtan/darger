@@ -38,6 +38,7 @@ type
     bg*, fg*, cursor*, region*, modeLine*, modeLineFg*, search*, searchFg*, border*,
       label*, popup*, paren*, lineNo*, lineNoNow*, titleBar*, titleBarFg*: Color
     comment*, str*, keyword*, fnname*, variable*, typ*, constant*, builtin*: Color
+    diffAdd*, diffChange*, diffDelete*: Color
     review*: array[5, Color]  # bg, removed, added, removed-refine, added-refine
     err*, warn*, info*, hint*: Color  # diagnostic underlines
     ansi*: array[8, Color]    # terminal colours: black red green yellow blue magenta cyan white
@@ -52,6 +53,7 @@ let themes = {
     lineNo: hex"#535353", lineNoNow: hex"#ffffff", titleBar: hex"#1e1e1e", titleBarFg: hex"#989898",
     comment: hex"#989898", str: hex"#79a8ff", keyword: hex"#b6a0ff", fnname: hex"#feacd0",
     variable: hex"#00d3d0", typ: hex"#6ae4b9", constant: hex"#00bcff", builtin: hex"#f78fe7",
+    diffAdd: hex"#44bc44", diffChange: hex"#d0bc00", diffDelete: hex"#ff5f59",
     review: [hex"#000000", hex"#4f1119", hex"#00381f", hex"#781a1f", hex"#034f2f"],
     err: hex"#ff5f59", warn: hex"#d0bc00", info: hex"#2fafff", hint: hex"#989898",
     ansi: [hex"#989898", hex"#ff5f59", hex"#44bc44", hex"#d0bc00", hex"#2fafff", hex"#feacd0",
@@ -63,6 +65,7 @@ let themes = {
     lineNo: hex"#45475a", lineNoNow: hex"#b4befe", titleBar: hex"#181825", titleBarFg: hex"#a6adc8",
     comment: hex"#6c7086", str: hex"#a6e3a1", keyword: hex"#cba6f7", fnname: hex"#89b4fa",
     variable: hex"#b4befe", typ: hex"#f9e2af", constant: hex"#fab387", builtin: hex"#f38ba8",
+    diffAdd: hex"#a6e3a1", diffChange: hex"#f9e2af", diffDelete: hex"#f38ba8",
     review: [hex"#1e1e2e", hex"#512e3a", hex"#294638", hex"#784452", hex"#3e6950"],
     err: hex"#f38ba8", warn: hex"#f9e2af", info: hex"#89b4fa", hint: hex"#6c7086",
     ansi: [hex"#6c7086", hex"#f38ba8", hex"#a6e3a1", hex"#f9e2af", hex"#89b4fa", hex"#f5c2e7",
@@ -440,6 +443,8 @@ type TextDecoration* = object
   text*: seq[Rune]
   foreground*, background*: Color
   hasBackground*: bool
+
+var gutterMarkers*: seq[proc(buf: Buffer, line: int): int8]
 
 var lineDecorators*: seq[proc(buf: Buffer, line, cursorLine: int): seq[TextDecoration]]
 
@@ -911,6 +916,16 @@ proc drawPane(r: Renderer, window: Window, p: var PaneView, composition: seq[Run
         if p.lineNumbers and segment == 0:
           r.drawLine(align($(line + 1), gutter - 2).toRunes, row, 0, width = gutter - 2,
             tint = if line == cursor.line: theme.lineNoNow else: theme.lineNo)
+        if p.lineNumbers and (line >= fold.len or fold[line] != 2):
+          # A changed line's bar runs down its wrapped rows; a deletion marks only the first.
+          for marker in gutterMarkers:
+            let mark = marker(b, line)
+            if mark in 1'i8..3'i8:
+              if mark != 3 or segment == 0:
+                r.drawLine((if mark == 3: "▁" else: "▎").toRunes, row, 0,
+                  x0 = gutter - 2, width = 1,
+                  tint = [theme.diffAdd, theme.diffChange, theme.diffDelete][mark - 1])
+              break
         let scroll = if wrapping: cellCol(displayed, first) else: left
         let width = if wrapping and segment + 1 < starts.len:
             min(cols, cellCol(displayed, starts[segment + 1]) - scroll)

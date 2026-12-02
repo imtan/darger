@@ -346,6 +346,7 @@ CJK と対応する絵文字範囲は 2 セルを占めます。結合文字、�
 
 | 操作 | キー |
 | --- | --- |
+| HEAD 差分: 次／前の塊・表示 | C-x v ] / C-x v [ / C-x v = |
 | 文字 / 行の移動 | C-f / C-b / C-n / C-p、矢印 |
 | 行頭 / 行末 | C-a / C-e、Home / End |
 | 単語 / インデント位置 | M-f / M-b、M-m |
@@ -589,6 +590,18 @@ C-c u (`understanding`) は `*understanding*` バッファを開きます。台�
 レビューのキーはコマンドでもあります (`review-take`、`review-keep`、`review-next`、
 `review-previous`、`review-finish`、`review-explain-hunk`、`review-attest`)。init ファイルや
 エージェントからレビューを操作できます。
+
+## HEAD との差分表示 (diff-hl)
+
+通常のファイルバッファでは、行番号の右に HEAD との差分を表示します。
+緑の `▎` は追加、黄の `▎` は変更、赤の `▁` は削除位置の直後の行
+（末尾削除では最終行）です。未保存の編集も反映します。
+`C-x v ]` / `C-x v [` で次／前の変更の塊へ移動し、`C-x v =` で
+カーソル位置の unified diff を読み取り専用表示します（`q` で閉じる）。
+`M-x diff-hl-mode` で切替、設定の `(setq diff-hl-mode nil)` で無効化できます。
+未追跡・Git管理外・リモートのバッファ、2万行超のファイルは対象外です。
+行番号を表示しないペインと折りたたみ行には印を表示しません。
+HEAD の変更は約1秒間隔で確認し、Git の取得は非同期で行います。
 
 ## Git (magit)
 

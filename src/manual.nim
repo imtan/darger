@@ -279,6 +279,10 @@ C-c n j                  今日のデイリーに時刻の見出しを足す
 C-c n s                  Org ディレクトリを全文検索 (M-x consult-ripgrep はプロジェクト)
 C-x p f / p / b          プロジェクトのファイルを開く / プロジェクト切替 / プロジェクトのバッファ
 C-c p                    projectile hydra: f ファイル  p 切替  b バッファ  s grep  r rgrep  v magit  d dired  l 場所を聞く  q
+C-x v ] / C-x v [        HEAD 差分: 次 / 前の塊へ (diff-hl-next-hunk / diff-hl-previous-hunk)
+C-x v =                  現在の塊の unified diff を読み取り専用表示 (q:閉じる)
+M-x diff-hl-mode          HEAD 差分の印を切替。緑▎追加 / 黄▎変更 / 赤▁削除。未保存編集も反映
+                         (setq diff-hl-mode nil) で無効化。未追跡・リモート・2万行超は対象外
 C-x g                    Git status (*magit*): HEAD / upstream / 未追跡 / 未ステージ / ステージ済み / 履歴
   TAB / C-i              差分・節を開閉 (差分内では閉じてファイル行へ)。S-TAB は全差分を開閉
                          未ステージは index と、ステージ済みは HEAD と比較。未追跡は全行追加 (大きい/バイナリは説明のみ)

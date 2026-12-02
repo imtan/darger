@@ -371,6 +371,7 @@ fcitx/ibus, dead keys and Compose do not work on Linux; use the built-in SKK
 
 | Action | Keys |
 | --- | --- |
+| HEAD diff: next / previous hunk / show hunk | C-x v ] / C-x v [ / C-x v = |
 | Character / line movement | C-f / C-b / C-n / C-p, arrows |
 | Line start / end | C-a / C-e, Home / End |
 | Words / indentation | M-f / M-b, M-m |
@@ -648,6 +649,18 @@ quick jumps.
 The review's keys are also commands (`review-take`, `review-keep`, `review-next`,
 `review-previous`, `review-finish`, `review-explain-hunk`, `review-attest`), so an
 init file or an agent can drive a review.
+
+## HEAD changes (diff-hl)
+
+Ordinary file buffers show changes against HEAD beside the line numbers:
+green `▎` for additions, yellow `▎` for changes, and red `▁` on the line after
+a deletion (the final line for deletions at EOF). Unsaved edits are included.
+`C-x v ]` / `C-x v [` move to the next / previous hunk; `C-x v =` opens the
+hunk at point as a read-only unified diff (`q` closes it).
+Toggle with `M-x diff-hl-mode`, or disable with `(setq diff-hl-mode nil)`.
+Untracked, non-Git and remote buffers, and files over 20,000 lines are excluded.
+Marks are hidden on folded lines and panes without line numbers.
+HEAD changes are checked about once a second; Git retrieval runs asynchronously.
 
 ## Git (magit)
 
