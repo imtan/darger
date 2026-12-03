@@ -1166,6 +1166,53 @@ connects instead of spawning) in `~/.darger.el`:
   `LSP: <method> timed out`; the editor does not block waiting for an answer, and
   text a busy server has not read yet is queued (on Windows, written 4 KB at a time).
 
+## Debugger (DAP)
+
+Open a project in the Godot editor. In a saved GDScript file, set a breakpoint
+with `C-c d b`, then connect with `C-c d a`. If attaching to the game fails,
+darger tries `launch {}` to run the main scene. The editor can also run without
+a window: `godot --headless --editor --path <project>`.
+
+| Language | Default endpoint |
+|---|---|
+| GDScript | `tcp://127.0.0.1:6006` |
+| Ruby | `tcp://127.0.0.1:12345` (attach arguments `{"localfs": true}`) |
+
+Override an endpoint in `~/.darger.el` with
+`(dap-adapter "GDScript" "tcp://127.0.0.1:6006")`.
+
+For Ruby / Rails, open the debug gem's `rdbg` on a TCP port and attach to it:
+
+```sh
+rdbg --open --port 12345 --nonstop -c -- bin/rails s   # Rails
+rdbg --open --port 12345 script.rb                     # a script
+```
+
+With `--nonstop` attaching does not pause the program; it stops only at a breakpoint
+(for Rails, when a request reaches it). Without it rdbg pauses at line 1 waiting for
+the debugger, so follow `C-c d a` with `C-c d c`. Disconnecting (`C-c d q`) leaves the
+rdbg program running. Global-variable scopes (`$LOADED_FEATURES` and the like) show only
+their heading and are not fetched, and values longer than 200 characters are cut.
+
+| Key | Command |
+|---|---|
+| `C-c d a` | `dap-attach` |
+| `C-c d b` | `dap-toggle-breakpoint` |
+| `C-c d c` | `dap-continue` |
+| `C-c d n` | `dap-next` |
+| `C-c d i` | `dap-step-in` |
+| `C-c d o` | `dap-step-out` |
+| `C-c d q` | `dap-disconnect` |
+
+Breakpoints appear as red `●` gutter marks, taking precedence over diff-hl.
+Stopping visits and highlights the source line. A read-only `*dap*` buffer below
+shows the stack, variables grouped by scope (one level only), and output.
+Use `n` / `p` to move, Enter on a stack row to visit its source, and `q` to return
+to the source pane. One debug session is supported at a time.
+Breakpoints are stored by file path and line number; edits do not adjust them.
+Save edits and reset breakpoints after moving lines.
+`M-x dap-log` opens `darger-dap-*.log` in the temporary directory.
+
 ## Org and org-roam
 
 In an Org buffer (`.org`), C-c C-t cycles the headline at or above point through

@@ -122,7 +122,7 @@ proc hostPort(command: string): (string, int) =
   if colon < 0: raise newException(ValueError, "Expected tcp://host:port")
   (s[0..<colon], parseInt(s[colon+1..^1]))
 
-proc connectTcp(command: string): Socket =
+proc connectTcp*(command: string): Socket =
   let (host, port) = hostPort(command)
   result = newSocket(buffered = false)
   try: result.connect(host, Port(port), timeout = 100)
@@ -211,7 +211,7 @@ proc logRaw(c: Client, s: string) =
 
 proc logLine(c: Client, s: string) = c.logRaw(s & "\n")
 
-proc wouldBlock(): bool =
+proc wouldBlock*(): bool =
   let e = osLastError().int
   when defined(windows): e == WSAEWOULDBLOCK
   else: e == EAGAIN.int or e == EWOULDBLOCK.int or e == EINTR.int
@@ -242,7 +242,7 @@ else:
       elif n == 0: return false
       else: return wouldBlock()
 
-proc drainSocket(s: Socket, into: var string): bool =
+proc drainSocket*(s: Socket, into: var string): bool =
   var chunk: array[65536, char]
   while true:
     let n = s.recv(chunk[0].addr, chunk.len)

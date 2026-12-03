@@ -446,6 +446,13 @@ type TextDecoration* = object
 
 var gutterMarkers*: seq[proc(buf: Buffer, line: int): int8]
 
+proc gutterMark*(buf: Buffer, line: int): int8 =
+  ## Breakpoints (4) take precedence over diff-hl (1..3).
+  for marker in gutterMarkers:
+    let mark = marker(buf, line)
+    if mark == 4: return mark
+    if result == 0 and mark in 1'i8..3'i8: result = mark
+
 var lineDecorators*: seq[proc(buf: Buffer, line, cursorLine: int): seq[TextDecoration]]
 
 proc drawLine(r: Renderer, line: seq[Rune], row, scroll: int, cursor = -1,
@@ -918,14 +925,14 @@ proc drawPane(r: Renderer, window: Window, p: var PaneView, composition: seq[Run
             tint = if line == cursor.line: theme.lineNoNow else: theme.lineNo)
         if p.lineNumbers and (line >= fold.len or fold[line] != 2):
           # A changed line's bar runs down its wrapped rows; a deletion marks only the first.
-          for marker in gutterMarkers:
-            let mark = marker(b, line)
-            if mark in 1'i8..3'i8:
-              if mark != 3 or segment == 0:
-                r.drawLine((if mark == 3: "▁" else: "▎").toRunes, row, 0,
-                  x0 = gutter - 2, width = 1,
-                  tint = [theme.diffAdd, theme.diffChange, theme.diffDelete][mark - 1])
-              break
+          let mark = gutterMark(b, line)
+          if mark == 4:
+            if segment == 0:
+              r.drawLine("●".toRunes, row, 0, x0 = gutter - 2, width = 1, tint = theme.err)
+          elif mark in 1'i8..3'i8 and (mark != 3 or segment == 0):
+            r.drawLine((if mark == 3: "▁" else: "▎").toRunes, row, 0,
+              x0 = gutter - 2, width = 1,
+              tint = [theme.diffAdd, theme.diffChange, theme.diffDelete][mark - 1])
         let scroll = if wrapping: cellCol(displayed, first) else: left
         let width = if wrapping and segment + 1 < starts.len:
             min(cols, cellCol(displayed, starts[segment + 1]) - scroll)

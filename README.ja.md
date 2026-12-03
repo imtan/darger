@@ -1063,6 +1063,52 @@ found)` と出ます。言語のコマンド (空白で分割。`tcp://host:port
   答えを待ってブロックせず、忙しいサーバーがまだ読んでいないテキストはキューされる
   (Windows では 4 KB ずつ書く)。
 
+## デバッガー（DAP）
+
+Godot エディタをプロジェクト付きで開き、GDScript の保存済みファイルで
+`C-c d b` でブレークポイントを置き、`C-c d a` で接続します。
+ゲームへの attach に失敗すると `launch {}` でメインシーンの実行を試みます。
+ウィンドウなしでエディタを起動する場合は `godot --headless --editor --path <project>` を使えます。
+
+| 言語 | 既定の接続先 |
+|---|---|
+| GDScript | `tcp://127.0.0.1:6006` |
+| Ruby | `tcp://127.0.0.1:12345`（attach 引数 `{"localfs": true}`） |
+
+接続先は `~/.darger.el` の `(dap-adapter "GDScript" "tcp://127.0.0.1:6006")`
+で変更できます。
+
+Ruby / Rails は debug gem の `rdbg` を TCP で開いておき、そこへ接続します。
+
+```sh
+rdbg --open --port 12345 --nonstop -c -- bin/rails s   # Rails
+rdbg --open --port 12345 script.rb                     # スクリプト
+```
+
+`--nonstop` を付けると接続しても止まらず、ブレークポイントに来たときだけ止まります
+(Rails ではリクエストを送ったとき)。付けないと 1 行目で一時停止して接続を待つので、
+`C-c d a` の後に `C-c d c` で続けます。切断 (`C-c d q`) しても rdbg 側のプログラムは
+動き続けます。グローバル変数のスコープ (`$LOADED_FEATURES` など) は見出しだけ出して
+中身は取りにいかず、200 文字を超える値は省略します。
+
+| キー | コマンド |
+|---|---|
+| `C-c d a` | `dap-attach` |
+| `C-c d b` | `dap-toggle-breakpoint` |
+| `C-c d c` | `dap-continue` |
+| `C-c d n` | `dap-next` |
+| `C-c d i` | `dap-step-in` |
+| `C-c d o` | `dap-step-out` |
+| `C-c d q` | `dap-disconnect` |
+
+ブレークポイントはガターの赤い `●`（diff-hl より優先）、停止行は背景色で表示します。
+停止時はソースへ移動し、下側の読み取り専用 `*dap*` バッファにスタックと
+スコープ別の変数（1 階層）、出力を表示します。`n` / `p` で移動、スタック行の
+Enter でソースへ移動、`q` でソース側に戻れます。接続は一度に 1 セッションです。
+ブレークポイントはファイルパスと行番号で保持し、編集による行ずれは追跡しません。
+編集後は保存してブレークポイントを設定し直してください。
+`M-x dap-log` で一時ディレクトリの `darger-dap-*.log` を開きます。
+
 ## Org と org-roam
 
 Org バッファ (`.org`) では、C-c C-t がポイント上か上方の見出しを TODO、DONE、なしの順に
